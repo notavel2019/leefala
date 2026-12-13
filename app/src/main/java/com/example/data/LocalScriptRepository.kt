@@ -105,6 +105,8 @@ class LocalScriptRepository(context: Context) {
             naturalProsodyEnabled = prefs.getBoolean(KEY_NATURAL_PROSODY, true),
             preferGoogleTtsEngine = prefs.getBoolean(KEY_PREFER_GOOGLE_TTS, true),
             returnVolume = prefs.getFloat(KEY_RETURN_VOLUME, 0.75f).coerceIn(0f, 1f),
+            teleprompterAudioEnabled = prefs.getBoolean(KEY_TELEPROMPTER_AUDIO_ENABLED, true),
+            silentTapToAdvanceEnabled = prefs.getBoolean(KEY_SILENT_TAP_TO_ADVANCE, true),
             overlayFontSizeSp = prefs.getFloat(KEY_OVERLAY_FONT_SP, 19f).coerceIn(14f, 28f),
             panelHeightMode = heightMode,
             preferFrontCamera = prefs.getBoolean(KEY_PREFER_FRONT_CAMERA, true),
@@ -121,6 +123,8 @@ class LocalScriptRepository(context: Context) {
             .putBoolean(KEY_NATURAL_PROSODY, preferences.naturalProsodyEnabled)
             .putBoolean(KEY_PREFER_GOOGLE_TTS, preferences.preferGoogleTtsEngine)
             .putFloat(KEY_RETURN_VOLUME, preferences.returnVolume)
+            .putBoolean(KEY_TELEPROMPTER_AUDIO_ENABLED, preferences.teleprompterAudioEnabled)
+            .putBoolean(KEY_SILENT_TAP_TO_ADVANCE, preferences.silentTapToAdvanceEnabled)
             .putFloat(KEY_OVERLAY_FONT_SP, preferences.overlayFontSizeSp)
             .putString(KEY_PANEL_HEIGHT, preferences.panelHeightMode.name)
             .putBoolean(KEY_PREFER_FRONT_CAMERA, preferences.preferFrontCamera)
@@ -145,6 +149,8 @@ class LocalScriptRepository(context: Context) {
         private const val KEY_NATURAL_PROSODY = "natural_prosody"
         private const val KEY_PREFER_GOOGLE_TTS = "prefer_google_tts"
         private const val KEY_RETURN_VOLUME = "return_volume"
+        private const val KEY_TELEPROMPTER_AUDIO_ENABLED = "teleprompter_audio_enabled"
+        private const val KEY_SILENT_TAP_TO_ADVANCE = "silent_tap_to_advance"
         private const val KEY_OVERLAY_FONT_SP = "overlay_font_sp"
         private const val KEY_PANEL_HEIGHT = "panel_height"
         private const val KEY_PREFER_FRONT_CAMERA = "prefer_front_camera"

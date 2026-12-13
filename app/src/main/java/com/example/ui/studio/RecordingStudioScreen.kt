@@ -18,9 +18,11 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,9 +82,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -151,6 +156,9 @@ fun RecordingStudioScreen(
     onNextPhrase: () -> Unit,
     onReturnVolumeChange: (Float) -> Unit,
     onStepReturnVolume: (Float) -> Unit,
+    onToggleTeleprompterAudio: () -> Unit,
+    onToggleSilentTapToAdvance: () -> Unit,
+    onSilentScreenTap: () -> Unit,
     isProUnlocked: Boolean,
     onOpenProUpgrade: () -> Unit,
     onStartRecording: (Boolean) -> Unit,
@@ -164,6 +172,7 @@ fun RecordingStudioScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val haptic = LocalHapticFeedback.current
 
     // Keep screen awake during the entire studio session
     DisposableEffect(Unit) {
@@ -211,6 +220,15 @@ fun RecordingStudioScreen(
     var showCameraSettingsSheet by remember { mutableStateOf(false) }
     var showReturnVolumeBar by remember { mutableStateOf(false) }
     var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
+
+    val audioEnabled = preferences.teleprompterAudioEnabled
+    val isSilentTapMode = !audioEnabled && preferences.silentTapToAdvanceEnabled && sentences.isNotEmpty()
+
+    LaunchedEffect(audioEnabled) {
+        if (!audioEnabled) {
+            showReturnVolumeBar = false
+        }
+    }
 
     LaunchedEffect(focusTapOffset) {
         if (focusTapOffset != null) {
@@ -268,12 +286,24 @@ fun RecordingStudioScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures { tapOffset ->
-                            focusTapOffset = tapOffset
-                            cameraController.tapToFocus(previewView, tapOffset.x, tapOffset.y)
-                        }
-                    },
+                    .pointerInput(isSilentTapMode) {
+                        detectTapGestures(
+                            onTap = { tapOffset ->
+                                if (isSilentTapMode) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSilentScreenTap()
+                                } else {
+                                    focusTapOffset = tapOffset
+                                    cameraController.tapToFocus(previewView, tapOffset.x, tapOffset.y)
+                                }
+                            },
+                            onLongPress = { tapOffset ->
+                                focusTapOffset = tapOffset
+                                cameraController.tapToFocus(previewView, tapOffset.x, tapOffset.y)
+                            },
+                        )
+                    }
+                    .testTag("studio_camera_tap_surface"),
             ) {
                 AndroidView(
                     factory = { previewView },
@@ -329,11 +359,18 @@ fun RecordingStudioScreen(
                     studioState = studioState,
                     recordingState = recordingState,
                     audioRoute = audioRoute,
+                    audioEnabled = audioEnabled,
                     activeAperture = cameraSettings.selectedAperture ?: cameraCapabilities.availableApertures.firstOrNull(),
                     isVolumeBarOpen = showReturnVolumeBar,
                     onBack = requestExit,
                     onOpenCameraSettings = { showCameraSettingsSheet = true },
-                    onToggleVolumeBar = { showReturnVolumeBar = !showReturnVolumeBar },
+                    onToggleVolumeBar = {
+                        if (audioEnabled) {
+                            showReturnVolumeBar = !showReturnVolumeBar
+                        } else {
+                            onToggleTeleprompterAudio()
+                        }
+                    },
                     onToggleCameraLens = onToggleCameraLens,
                 )
 
@@ -392,6 +429,9 @@ fun RecordingStudioScreen(
                     scriptTitle = scriptTitle,
                     sentences = sentences,
                     playbackState = playbackState,
+                    audioEnabled = audioEnabled,
+                    silentTapToAdvanceEnabled = preferences.silentTapToAdvanceEnabled,
+                    silentPhraseRevealed = studioState.silentPhraseRevealed,
                     isExpanded = studioState.isScriptPanelExpanded,
                     panelHeightMode = preferences.panelHeightMode,
                     fontSizeSp = preferences.overlayFontSizeSp,
@@ -400,6 +440,10 @@ fun RecordingStudioScreen(
                     onFontSmaller = { onAdjustFontSize(-2f) },
                     onFontLarger = { onAdjustFontSize(2f) },
                     onPhraseTapped = onPhraseTapped,
+                    onSilentTapAdvance = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSilentScreenTap()
+                    },
                 )
             }
 
@@ -421,7 +465,11 @@ fun RecordingStudioScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "GRAVANDO • LEITURA EM",
+                                text = if (audioEnabled) {
+                                    "GRAVANDO • LEITURA EM"
+                                } else {
+                                    "GRAVANDO • SEM ÁUDIO"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFFFCA5A5),
                                 letterSpacing = 1.2.sp,
@@ -500,7 +548,9 @@ fun RecordingStudioScreen(
                 val volPercent = (preferences.returnVolume * 100f).roundToInt().coerceIn(0, 100)
 
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -539,41 +589,109 @@ fun RecordingStudioScreen(
                         }
                     }
 
-                    // Always-accessible Return Audio Volume toggle pill (works even while recording)
+                    // Always-accessible Teleprompter Audio ON / OFF toggle button (works even while recording)
                     Surface(
-                        onClick = { showReturnVolumeBar = !showReturnVolumeBar },
-                        color = if (showReturnVolumeBar) StudioTealOnDark else Color.Black.copy(alpha = 0.56f),
+                        onClick = onToggleTeleprompterAudio,
+                        color = if (!audioEnabled) StudioTealOnDark else Color.Black.copy(alpha = 0.56f),
                         shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(
                             1.dp,
-                            if (showReturnVolumeBar) StudioTealOnDark else Color.White.copy(alpha = 0.2f),
+                            if (!audioEnabled) StudioTealOnDark else Color.White.copy(alpha = 0.22f),
                         ),
-                        modifier = Modifier.testTag("studio_volume_pill"),
+                        modifier = Modifier.testTag("studio_audio_toggle_pill"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
-                                imageVector = when {
-                                    volPercent == 0 -> Icons.Filled.VolumeOff
-                                    volPercent < 45 -> Icons.Filled.VolumeDown
-                                    else -> Icons.Filled.VolumeUp
-                                },
-                                contentDescription = "Volume do retorno",
-                                tint = if (showReturnVolumeBar) Color(0xFF0B1116) else Color.White,
-                                modifier = Modifier.size(16.dp),
+                                imageVector = if (audioEnabled) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                                contentDescription = stringResource(R.string.cd_toggle_teleprompter_audio),
+                                tint = if (!audioEnabled) Color(0xFF0B1116) else Color.White,
+                                modifier = Modifier.size(15.dp),
                             )
                             Text(
-                                text = if (volPercent == 0) "Mudo" else "$volPercent%",
+                                text = if (audioEnabled) "Áudio ON" else "Sem áudio",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (showReturnVolumeBar) Color(0xFF0B1116) else Color.White,
+                                color = if (!audioEnabled) Color(0xFF0B1116) else Color.White,
                             )
                         }
                     }
+
+                    if (audioEnabled) {
+                        // Live Return Audio Volume toggle pill (works even while recording)
+                        Surface(
+                            onClick = { showReturnVolumeBar = !showReturnVolumeBar },
+                            color = if (showReturnVolumeBar) StudioTealOnDark else Color.Black.copy(alpha = 0.56f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (showReturnVolumeBar) StudioTealOnDark else Color.White.copy(alpha = 0.2f),
+                            ),
+                            modifier = Modifier.testTag("studio_volume_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        volPercent == 0 -> Icons.Filled.VolumeOff
+                                        volPercent < 45 -> Icons.Filled.VolumeDown
+                                        else -> Icons.Filled.VolumeUp
+                                    },
+                                    contentDescription = "Volume do retorno",
+                                    tint = if (showReturnVolumeBar) Color(0xFF0B1116) else Color.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (volPercent == 0) "Mudo" else "$volPercent%",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (showReturnVolumeBar) Color(0xFF0B1116) else Color.White,
+                                )
+                            }
+                        }
+                    } else {
+                        // Tap-to-advance toggle pill in Silent Teleprompter mode
+                        val tapOn = preferences.silentTapToAdvanceEnabled
+                        Surface(
+                            onClick = onToggleSilentTapToAdvance,
+                            color = if (tapOn) Color(0xCC0F766E) else Color.Black.copy(alpha = 0.56f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (tapOn) StudioTealOnDark else Color.White.copy(alpha = 0.22f),
+                            ),
+                            modifier = Modifier.testTag("studio_tap_advance_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.TouchApp,
+                                    contentDescription = stringResource(R.string.cd_toggle_tap_to_advance),
+                                    tint = if (tapOn) Color(0xFFCCFBF1) else Color.White,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = if (tapOn) "Toque: ON" else "Toque: OFF",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (tapOn) Color.White else Color.White.copy(alpha = 0.85f),
+                                )
+                            }
+                        }
+                    }
+
                     if (!isProUnlocked && !recordingState.isSessionLocked) {
                         Surface(
                             onClick = onOpenProUpgrade,
@@ -583,7 +701,7 @@ fun RecordingStudioScreen(
                             modifier = Modifier.testTag("studio_trial_mode_pill"),
                         ) {
                             Text(
-                                text = "Modo Teste • Pro",
+                                text = "Pro",
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -600,6 +718,8 @@ fun RecordingStudioScreen(
                     cameraReady = studioState.cameraReady,
                     hasSentences = sentences.isNotEmpty(),
                     isProUnlocked = isProUnlocked,
+                    audioEnabled = audioEnabled,
+                    silentPhraseRevealed = studioState.silentPhraseRevealed,
                     onPreviousPhrase = onPreviousPhrase,
                     onRepeatPhrase = onRepeatPhrase,
                     onPlayPauseReading = onPlayPauseReading,
@@ -703,6 +823,7 @@ private fun StudioTopBar(
     studioState: StudioUiState,
     recordingState: RecordingState,
     audioRoute: AudioRouteInfo,
+    audioEnabled: Boolean,
     activeAperture: Float?,
     isVolumeBarOpen: Boolean,
     onBack: () -> Unit,
@@ -832,11 +953,15 @@ private fun StudioTopBar(
             }
         }
 
-        // Compact audio route status icon pill (tapping opens live return volume control)
-        val routeColor = if (audioRoute.isHeadsetSafe) RouteEmerald else RouteAmber
+        // Compact audio route / silent mode status icon pill
+        val routeColor = when {
+            !audioEnabled -> StudioTealOnDark
+            audioRoute.isHeadsetSafe -> RouteEmerald
+            else -> RouteAmber
+        }
         Surface(
             onClick = onToggleVolumeBar,
-            color = if (isVolumeBarOpen) routeColor.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.6f),
+            color = if (isVolumeBarOpen || !audioEnabled) routeColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = 0.6f),
             shape = CircleShape,
             border = BorderStroke(1.5.dp, routeColor),
         ) {
@@ -847,14 +972,26 @@ private fun StudioTopBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = when (audioRoute.kind) {
-                        AudioRouteKind.BLUETOOTH_MEDIA,
-                        AudioRouteKind.BLUETOOTH_CALL_SCO -> Icons.Filled.BluetoothAudio
-                        AudioRouteKind.WIRED_HEADSET -> Icons.Filled.Headphones
-                        else -> Icons.Filled.VolumeUp
+                    imageVector = if (!audioEnabled) {
+                        Icons.Filled.VolumeOff
+                    } else {
+                        when (audioRoute.kind) {
+                            AudioRouteKind.BLUETOOTH_MEDIA,
+                            AudioRouteKind.BLUETOOTH_CALL_SCO -> Icons.Filled.BluetoothAudio
+                            AudioRouteKind.WIRED_HEADSET -> Icons.Filled.Headphones
+                            else -> Icons.Filled.VolumeUp
+                        }
                     },
-                    contentDescription = "${audioRoute.description} — ajustar volume do retorno",
-                    tint = if (audioRoute.isHeadsetSafe) Color(0xFF6EE7B7) else Color(0xFFFCD34D),
+                    contentDescription = if (!audioEnabled) {
+                        "Teleprompter sem áudio — tocar para ligar áudio"
+                    } else {
+                        "${audioRoute.description} — ajustar volume do retorno"
+                    },
+                    tint = when {
+                        !audioEnabled -> StudioTealOnDark
+                        audioRoute.isHeadsetSafe -> Color(0xFF6EE7B7)
+                        else -> Color(0xFFFCD34D)
+                    },
                     modifier = Modifier.size(22.dp),
                 )
             }

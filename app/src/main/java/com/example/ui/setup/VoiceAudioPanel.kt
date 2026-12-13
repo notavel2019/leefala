@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -88,6 +89,8 @@ fun VoiceAudioPanel(
     onPreferGoogleTtsToggle: (Boolean) -> Unit,
     onReturnVolumeChange: (Float) -> Unit,
     onStepReturnVolume: (Float) -> Unit,
+    onTeleprompterAudioToggle: (Boolean) -> Unit,
+    onSilentTapToAdvanceToggle: (Boolean) -> Unit,
     onToggleSample: () -> Unit,
     onRefreshTtsAndRoute: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
@@ -102,6 +105,98 @@ fun VoiceAudioPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
+        // Card 0: Teleprompter Mode — Audio ON vs Silent Visual + Tap-to-Advance
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (!preferences.teleprompterAudioEnabled) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.outline
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (preferences.teleprompterAudioEnabled) {
+                                Icons.Filled.VolumeUp
+                            } else {
+                                Icons.Filled.VolumeOff
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Áudio do teleprompter (voz guia)",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = if (preferences.teleprompterAudioEnabled) {
+                                    "Ligado — lê cada frase no seu fone enquanto você grava."
+                                } else {
+                                    "Desligado — modo teleprompter visual sem som."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = preferences.teleprompterAudioEnabled,
+                            onCheckedChange = onTeleprompterAudioToggle,
+                            modifier = Modifier.testTag("voice_panel_audio_switch"),
+                        )
+                    }
+
+                    if (!preferences.teleprompterAudioEnabled) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TouchApp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Passar frase ao tocar na tela",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    text = "Toque na tela para exibir a frase, fale olhando pra lente e toque novamente para a próxima.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = preferences.silentTapToAdvanceEnabled,
+                                onCheckedChange = onSilentTapToAdvanceToggle,
+                                modifier = Modifier.testTag("voice_panel_tap_advance_switch"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Card 1: Return Volume Control (always easy to find & adjust)
         item {
             Surface(

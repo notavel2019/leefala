@@ -17,4 +17,6 @@
     <string name="cd_split_phrase">Dividir frase</string>
     <string name="cd_merge_phrase">Unir com a próxima frase</string>
     <string name="cd_audio_route">Status da rota de áudio</string>
+    <string name="cd_toggle_teleprompter_audio">Ligar ou desligar áudio do teleprompter</string>
+    <string name="cd_toggle_tap_to_advance">Ativar ou desativar avanço de frase ao tocar na tela</string>
 </resources>

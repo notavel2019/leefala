@@ -511,10 +511,17 @@ class TeleprompterTtsEngine(
         speakPhrase(index = nextIdx, continuous = wasContinuous, isRehearsal = isRehearsal)
     }
 
-    fun selectIndexWithoutSpeaking(index: Int) {
+    fun selectIndexWithoutSpeaking(index: Int, markCompleted: Boolean = false) {
         if (currentSentences.isEmpty()) return
+        cancelPendingTasksAndTts()
+        abandonAudioFocus()
         val clamped = index.coerceIn(0, currentSentences.lastIndex)
-        _playbackState.value = _playbackState.value.copy(currentIndex = clamped)
+        _playbackState.value = _playbackState.value.copy(
+            mode = if (markCompleted) PlaybackMode.COMPLETED else PlaybackMode.IDLE,
+            currentIndex = clamped,
+            statusNote = if (markCompleted) "Leitura concluída" else null,
+            errorMessage = null,
+        )
     }
 
     fun pauseReading(note: String? = null) {

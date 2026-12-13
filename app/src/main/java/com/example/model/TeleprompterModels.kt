@@ -89,6 +89,8 @@ data class TeleprompterPreferences(
     val naturalProsodyEnabled: Boolean = true,
     val preferGoogleTtsEngine: Boolean = true,
     val returnVolume: Float = 0.75f,
+    val teleprompterAudioEnabled: Boolean = true,
+    val silentTapToAdvanceEnabled: Boolean = true,
     val overlayFontSizeSp: Float = 19f,
     val panelHeightMode: PanelHeightMode = PanelHeightMode.MEDIUM,
     val preferFrontCamera: Boolean = true,

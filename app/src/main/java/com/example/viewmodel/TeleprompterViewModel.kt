@@ -14,12 +14,14 @@ import com.example.camera.CameraBindResult
 import com.example.camera.CameraRecorderController
 import com.example.data.LocalScriptRepository
 import com.example.domain.PortugueseSentenceSplitter
+import com.example.domain.SilentPrompterNavigator
 import com.example.model.AppScreen
 import com.example.model.AudioRouteInfo
 import com.example.model.CameraHardwareCapabilities
 import com.example.model.CameraSettingsState
 import com.example.model.NarratorStyle
 import com.example.model.PanelHeightMode
+import com.example.model.PlaybackMode
 import com.example.model.PlaybackState
 import com.example.model.RecordingState
 import com.example.model.ScriptDocument
@@ -53,6 +55,7 @@ data class StudioUiState(
     val cameraReady: Boolean = false,
     val cameraError: String? = null,
     val isScriptPanelExpanded: Boolean = true,
+    val silentPhraseRevealed: Boolean = false,
     val headsetDisconnectedWarning: String? = null,
     val interruptionMessage: String? = null,
 )
@@ -508,6 +511,49 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
         ttsEngine.refreshVoices()
     }
 
+    fun setTeleprompterAudioEnabled(enabled: Boolean) {
+        val updated = _preferences.value.copy(teleprompterAudioEnabled = enabled)
+        _preferences.value = updated
+        repository.savePreferences(updated)
+        if (!enabled) {
+            ttsEngine.stopSample()
+            ttsEngine.stopAllAndResetToIdle(keepSelectedIndex = true)
+            val currentIdx = ttsEngine.playbackState.value.currentIndex
+            val recActive = _recordingState.value is RecordingState.Recording
+            _studioState.update {
+                it.copy(
+                    headsetDisconnectedWarning = null,
+                    interruptionMessage = null,
+                    isScriptPanelExpanded = true,
+                    silentPhraseRevealed = recActive || currentIdx > 0,
+                )
+            }
+        } else {
+            _studioState.update {
+                it.copy(
+                    silentPhraseRevealed = false,
+                )
+            }
+        }
+    }
+
+    fun toggleTeleprompterAudio() {
+        setTeleprompterAudioEnabled(!_preferences.value.teleprompterAudioEnabled)
+    }
+
+    fun setSilentTapToAdvanceEnabled(enabled: Boolean) {
+        val updated = _preferences.value.copy(silentTapToAdvanceEnabled = enabled)
+        _preferences.value = updated
+        repository.savePreferences(updated)
+        if (enabled && !updated.teleprompterAudioEnabled) {
+            _studioState.update { it.copy(isScriptPanelExpanded = true) }
+        }
+    }
+
+    fun toggleSilentTapToAdvance() {
+        setSilentTapToAdvanceEnabled(!_preferences.value.silentTapToAdvanceEnabled)
+    }
+
     // --- Navigation between Setup and Studio ---
 
     fun openRecordingStudio() {
@@ -525,6 +571,8 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
         _recordingState.value = RecordingState.Idle
         _studioState.update {
             it.copy(
+                isScriptPanelExpanded = true,
+                silentPhraseRevealed = false,
                 headsetDisconnectedWarning = null,
                 interruptionMessage = null,
                 cameraError = null,
@@ -801,7 +849,39 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
 
     // --- Independent Reading Controls (Never stop/pause/restart Recording!) ---
 
+    fun onSilentScreenTap() {
+        if (_preferences.value.teleprompterAudioEnabled) return
+        val rec = _recordingState.value
+        if (rec is RecordingState.Countdown || rec is RecordingState.Finalizing || rec is RecordingState.Starting) {
+            return
+        }
+        advanceSilentPhrase()
+    }
+
+    private fun advanceSilentPhrase() {
+        val sentences = _setupState.value.currentScript.sentences
+        if (sentences.isEmpty()) return
+        val pb = ttsEngine.playbackState.value
+        val next = SilentPrompterNavigator.onScreenTap(
+            currentIndex = pb.currentIndex,
+            revealed = _studioState.value.silentPhraseRevealed,
+            completed = pb.mode == PlaybackMode.COMPLETED,
+            sentenceCount = sentences.size,
+        )
+        ttsEngine.selectIndexWithoutSpeaking(next.index, markCompleted = next.completed)
+        _studioState.update {
+            it.copy(
+                isScriptPanelExpanded = true,
+                silentPhraseRevealed = next.revealed,
+            )
+        }
+    }
+
     fun onStudioPlayPauseReading() {
+        if (!_preferences.value.teleprompterAudioEnabled) {
+            advanceSilentPhrase()
+            return
+        }
         val rec = _recordingState.value
         val isRehearsal = rec !is RecordingState.Recording && rec !is RecordingState.Countdown
         clearHeadsetWarningIfSafe()
@@ -809,6 +889,15 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun onStudioPhraseTapped(index: Int) {
+        if (!_preferences.value.teleprompterAudioEnabled) {
+            if (_preferences.value.silentTapToAdvanceEnabled) {
+                advanceSilentPhrase()
+            } else {
+                ttsEngine.selectIndexWithoutSpeaking(index, markCompleted = false)
+                _studioState.update { it.copy(silentPhraseRevealed = true) }
+            }
+            return
+        }
         val rec = _recordingState.value
         val isRehearsal = rec !is RecordingState.Recording && rec !is RecordingState.Countdown
         clearHeadsetWarningIfSafe()
@@ -816,6 +905,17 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun onStudioRepeatPhrase() {
+        if (!_preferences.value.teleprompterAudioEnabled) {
+            val reset = SilentPrompterNavigator.onReset()
+            ttsEngine.selectIndexWithoutSpeaking(reset.index, markCompleted = reset.completed)
+            _studioState.update {
+                it.copy(
+                    isScriptPanelExpanded = true,
+                    silentPhraseRevealed = reset.revealed,
+                )
+            }
+            return
+        }
         val rec = _recordingState.value
         val isRehearsal = rec !is RecordingState.Recording && rec !is RecordingState.Countdown
         clearHeadsetWarningIfSafe()
@@ -823,6 +923,25 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun onStudioPreviousPhrase() {
+        if (!_preferences.value.teleprompterAudioEnabled) {
+            val sentences = _setupState.value.currentScript.sentences
+            if (sentences.isEmpty()) return
+            val pb = ttsEngine.playbackState.value
+            val prev = SilentPrompterNavigator.onPrevious(
+                currentIndex = pb.currentIndex,
+                revealed = _studioState.value.silentPhraseRevealed,
+                completed = pb.mode == PlaybackMode.COMPLETED,
+                sentenceCount = sentences.size,
+            )
+            ttsEngine.selectIndexWithoutSpeaking(prev.index, markCompleted = prev.completed)
+            _studioState.update {
+                it.copy(
+                    isScriptPanelExpanded = true,
+                    silentPhraseRevealed = prev.revealed,
+                )
+            }
+            return
+        }
         val rec = _recordingState.value
         val isRehearsal = rec !is RecordingState.Recording && rec !is RecordingState.Countdown
         clearHeadsetWarningIfSafe()
@@ -830,6 +949,10 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun onStudioNextPhrase() {
+        if (!_preferences.value.teleprompterAudioEnabled) {
+            advanceSilentPhrase()
+            return
+        }
         val rec = _recordingState.value
         val isRehearsal = rec !is RecordingState.Recording && rec !is RecordingState.Countdown
         clearHeadsetWarningIfSafe()
@@ -941,9 +1064,19 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
                     elapsedMillis = recordingElapsedBackupMillis,
                     isShortTest = isShortTest,
                 )
-                // Start reading automatically from selected phrase once countdown completes
-                val selectedIdx = ttsEngine.playbackState.value.currentIndex
-                ttsEngine.startContinuous(fromIndex = selectedIdx, isRehearsal = false)
+                if (_preferences.value.teleprompterAudioEnabled) {
+                    // Start audio reading automatically from selected phrase once countdown completes
+                    val selectedIdx = ttsEngine.playbackState.value.currentIndex
+                    ttsEngine.startContinuous(fromIndex = selectedIdx, isRehearsal = false)
+                } else {
+                    // Silent visual teleprompter: never play TTS; ready for user's first tap on screen
+                    _studioState.update {
+                        it.copy(
+                            isScriptPanelExpanded = true,
+                            silentPhraseRevealed = !_preferences.value.silentTapToAdvanceEnabled,
+                        )
+                    }
+                }
             }
         }
     }
@@ -988,8 +1121,9 @@ class TeleprompterViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun handleHeadsetDisconnected() {
+        if (!_preferences.value.teleprompterAudioEnabled) return
         val playing = ttsEngine.playbackState.value.isActiveContinuous ||
-            ttsEngine.playbackState.value.mode == com.example.model.PlaybackMode.SPEAKING_SINGLE ||
+            ttsEngine.playbackState.value.mode == PlaybackMode.SPEAKING_SINGLE ||
             ttsEngine.isPlayingSample.value
 
         if (playing) {

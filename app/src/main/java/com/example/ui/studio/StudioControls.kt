@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +61,8 @@ fun StudioControls(
     cameraReady: Boolean,
     hasSentences: Boolean,
     isProUnlocked: Boolean,
+    audioEnabled: Boolean,
+    silentPhraseRevealed: Boolean,
     onPreviousPhrase: () -> Unit,
     onRepeatPhrase: () -> Unit,
     onPlayPauseReading: () -> Unit,
@@ -69,7 +72,8 @@ fun StudioControls(
     onStopRecording: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isReadingActive = playbackState.isActiveContinuous || playbackState.mode == PlaybackMode.SPEAKING_SINGLE
+    val isReadingActive = audioEnabled &&
+        (playbackState.isActiveContinuous || playbackState.mode == PlaybackMode.SPEAKING_SINGLE)
     val isRecordingActive = recordingState is RecordingState.Recording ||
         recordingState is RecordingState.Countdown ||
         recordingState is RecordingState.Starting
@@ -138,13 +142,21 @@ fun StudioControls(
                         .testTag("play_pause_reading_button"),
                 ) {
                     Icon(
-                        imageVector = if (isReadingActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        imageVector = when {
+                            !audioEnabled && playbackState.mode == PlaybackMode.COMPLETED -> Icons.Filled.Replay
+                            !audioEnabled -> Icons.Filled.TouchApp
+                            isReadingActive -> Icons.Filled.Pause
+                            else -> Icons.Filled.PlayArrow
+                        },
                         contentDescription = stringResource(R.string.cd_play_pause_reading),
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = when {
+                            !audioEnabled && playbackState.mode == PlaybackMode.COMPLETED -> "Reiniciar"
+                            !audioEnabled && !silentPhraseRevealed -> "Mostrar frase"
+                            !audioEnabled -> "Próxima frase"
                             isReadingActive -> "Pausar leitura"
                             playbackState.mode == PlaybackMode.PAUSED -> "Retomar"
                             !isRecordingActive -> "Ensaiar"

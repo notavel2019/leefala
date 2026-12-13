@@ -37,8 +37,10 @@ import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.EditNote
@@ -130,6 +132,8 @@ fun ScriptSetupScreen(
     onPreferGoogleTtsToggle: (Boolean) -> Unit,
     onReturnVolumeChange: (Float) -> Unit,
     onStepReturnVolume: (Float) -> Unit,
+    onTeleprompterAudioToggle: (Boolean) -> Unit,
+    onSilentTapToAdvanceToggle: (Boolean) -> Unit,
     onToggleSample: () -> Unit,
     onRefreshTtsAndRoute: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
@@ -189,7 +193,11 @@ fun ScriptSetupScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "Teleprompter auditivo",
+                                text = if (preferences.teleprompterAudioEnabled) {
+                                    "Teleprompter com áudio"
+                                } else {
+                                    "Teleprompter sem áudio"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -321,9 +329,12 @@ fun ScriptSetupScreen(
                     .widthIn(max = 640.dp)
                     .padding(horizontal = 16.dp),
             ) {
-                // Compact Live Audio Route Strip
+                // Compact Live Audio Mode & Route Strip with 1-tap Audio ON/OFF toggle
                 AudioRouteCompactStrip(
                     audioRoute = audioRoute,
+                    audioEnabled = preferences.teleprompterAudioEnabled,
+                    tapToAdvanceEnabled = preferences.silentTapToAdvanceEnabled,
+                    onToggleAudio = { onTeleprompterAudioToggle(!preferences.teleprompterAudioEnabled) },
                     onClick = { selectedTab = 2 },
                 )
 
@@ -470,6 +481,8 @@ fun ScriptSetupScreen(
                         onPreferGoogleTtsToggle = onPreferGoogleTtsToggle,
                         onReturnVolumeChange = onReturnVolumeChange,
                         onStepReturnVolume = onStepReturnVolume,
+                        onTeleprompterAudioToggle = onTeleprompterAudioToggle,
+                        onSilentTapToAdvanceToggle = onSilentTapToAdvanceToggle,
                         onToggleSample = onToggleSample,
                         onRefreshTtsAndRoute = onRefreshTtsAndRoute,
                         onOpenBluetoothSettings = onOpenBluetoothSettings,
@@ -578,14 +591,35 @@ fun ScriptSetupScreen(
 @Composable
 private fun AudioRouteCompactStrip(
     audioRoute: AudioRouteInfo,
+    audioEnabled: Boolean,
+    tapToAdvanceEnabled: Boolean,
+    onToggleAudio: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val (bg, fg, icon) = when (audioRoute.kind) {
-        AudioRouteKind.BLUETOOTH_MEDIA -> Triple(RouteEmeraldContainer, RouteEmerald, Icons.Filled.BluetoothAudio)
-        AudioRouteKind.WIRED_HEADSET -> Triple(RouteEmeraldContainer, RouteEmerald, Icons.Filled.Headphones)
-        AudioRouteKind.BLUETOOTH_CALL_SCO -> Triple(RouteAmberContainer, RouteAmber, Icons.Filled.BluetoothAudio)
-        AudioRouteKind.PHONE_SPEAKER,
-        AudioRouteKind.UNCONFIRMED -> Triple(RouteAmberContainer, RouteAmber, Icons.Filled.VolumeUp)
+    val (bg, fg, icon) = if (!audioEnabled) {
+        Triple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            if (tapToAdvanceEnabled) Icons.Filled.TouchApp else Icons.Filled.VolumeOff,
+        )
+    } else {
+        when (audioRoute.kind) {
+            AudioRouteKind.BLUETOOTH_MEDIA -> Triple(RouteEmeraldContainer, RouteEmerald, Icons.Filled.BluetoothAudio)
+            AudioRouteKind.WIRED_HEADSET -> Triple(RouteEmeraldContainer, RouteEmerald, Icons.Filled.Headphones)
+            AudioRouteKind.BLUETOOTH_CALL_SCO -> Triple(RouteAmberContainer, RouteAmber, Icons.Filled.BluetoothAudio)
+            AudioRouteKind.PHONE_SPEAKER,
+            AudioRouteKind.UNCONFIRMED -> Triple(RouteAmberContainer, RouteAmber, Icons.Filled.VolumeUp)
+        }
+    }
+
+    val summaryText = if (!audioEnabled) {
+        if (tapToAdvanceEnabled) {
+            "Teleprompter sem áudio • Toque na tela para avançar frases"
+        } else {
+            "Teleprompter sem áudio (somente texto na tela)"
+        }
+    } else {
+        audioRoute.description
     }
 
     Surface(
@@ -598,13 +632,13 @@ private fun AudioRouteCompactStrip(
             .testTag("audio_route_strip"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(fg.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
@@ -617,7 +651,7 @@ private fun AudioRouteCompactStrip(
                 )
             }
             Text(
-                text = audioRoute.description,
+                text = summaryText,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = fg,
@@ -625,12 +659,32 @@ private fun AudioRouteCompactStrip(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = "Ajustar",
-                style = MaterialTheme.typography.labelMedium,
-                color = fg,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Surface(
+                onClick = onToggleAudio,
+                color = if (audioEnabled) fg else MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, fg.copy(alpha = 0.4f)),
+                modifier = Modifier.testTag("setup_audio_mode_toggle"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = if (audioEnabled) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                        contentDescription = stringResource(R.string.cd_toggle_teleprompter_audio),
+                        tint = if (audioEnabled) MaterialTheme.colorScheme.surface else fg,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (audioEnabled) "Áudio ON" else "Sem áudio",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (audioEnabled) MaterialTheme.colorScheme.surface else fg,
+                    )
+                }
+            }
         }
     }
 }
